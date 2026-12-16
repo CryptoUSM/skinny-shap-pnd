@@ -3,6 +3,7 @@ import tensorflow as tf
 import os
 import numpy as np
 import random
+from os import urandom
 
 from pickle import dump
 
@@ -17,6 +18,11 @@ from keras import callbacks
 bs = 5000;
 wdir = './freshly_trained_nets/'
 SEED = 0
+
+# Training / validation set sizes (see README for the value used for each table)
+# 10**6 / 10**5 reproduce the PND results (Tables 5.6 and 5.7).
+N_TRAIN = 10**6
+N_EVAL = 10**5
 
 def cyclic_lr(num_epochs, high_lr, low_lr):
   res = lambda i: low_lr + ((num_epochs-1) - i % num_epochs)/(num_epochs-1) * (high_lr - low_lr);
@@ -98,17 +104,23 @@ def train_distinguisher(num_epochs,diff = (0,0,0,0x0001), num_rounds=7, depth=1,
     net = make_resnet(depth=depth, reg_param=10**-5,active_count=16-inactive_count,pairs=pairs)
     net.compile(optimizer='adam',loss='mse',metrics=['acc']);
     
+    # Draw the labels ONCE, so that all pairs in a sample share the same label.
+    # (Before this fix, each pass of the loop below drew fresh labels and only
+    # the last pass's labels were kept, so only the last pair matched its label.)
+    n_train, n_eval = N_TRAIN, N_EVAL
+    Y = np.frombuffer(urandom(n_train), dtype=np.uint8) & 1
+    Y_eval = np.frombuffer(urandom(n_eval), dtype=np.uint8) & 1
+
     for i in range(pairs):
         if mode == 1:
             #baseline(fake) training data
-            X, Y = cipher.make_train_data(10**6,num_rounds,diff,1);
-            X_eval, Y_eval = cipher.make_train_data(10**5, num_rounds,diff,1);
+            X, _ = cipher.make_train_data(n_train,num_rounds,diff,1,Y=Y);
+            X_eval, _ = cipher.make_train_data(n_eval, num_rounds,diff,1,Y=Y_eval);
         
-        # pairs NOT IMPLEMENTED FOR MODE 2 & 3
         elif mode == 2 or mode == 3:
             #generate training and validation data
-            X, Y = cipher.real_differences_data(10**6,num_rounds,diff,1,mode);
-            X_eval, Y_eval = cipher.real_differences_data(10**5, num_rounds,diff,1,mode);
+            X, _ = cipher.real_differences_data(n_train,num_rounds,diff,1,mode,Y=Y);
+            X_eval, _ = cipher.real_differences_data(n_eval, num_rounds,diff,1,mode,Y=Y_eval);
         
         # Truncated X
         for index, value in enumerate(reversed(trunc)) :
@@ -137,8 +149,11 @@ def train_distinguisher(num_epochs,diff = (0,0,0,0x0001), num_rounds=7, depth=1,
             X_joined = np.concatenate((X_joined,X),axis=1)
             X_eval_joined = np.concatenate((X_eval_joined,X_eval),axis=1)
     
-    #X_joined = reorganize(X_joined,active_count=16-inactive_count,pairs=pairs)
-    #X_eval_joined = reorganize(X_eval_joined,active_count=16-inactive_count,pairs=pairs)
+    # Arrange the input as [C_1..C_m | C'_1..C'_m], so that after the network's
+    # Reshape((2, ...)) and Permute, each pair's C and C' line up as the two
+    # channels (as in the single-pair PND). Has no effect when pairs == 1.
+    X_joined = reorganize(X_joined,active=16-inactive_count,pairs=pairs)
+    X_eval_joined = reorganize(X_eval_joined,active=16-inactive_count,pairs=pairs)
     
     
     #set up model checkpoint
@@ -153,5 +168,5 @@ def train_distinguisher(num_epochs,diff = (0,0,0,0x0001), num_rounds=7, depth=1,
     np.save(wdir+'h'+str(num_rounds)+'r_depth'+str(depth)+'.npy', h.history['val_acc']);
     np.save(wdir+'h'+str(num_rounds)+'r_depth'+str(depth)+'.npy', h.history['val_loss']);
     dump(h.history,open(wdir+'hist'+str(num_rounds)+'r_depth'+str(depth)+'.p','wb'));
-    print("Best validation accuracy: ", np,max(h.history['val_acc']));
+    print("Best validation accuracy: ", np.max(h.history['val_acc']));
     return(net, h,X_joined, Y, X_eval_joined, Y_eval);

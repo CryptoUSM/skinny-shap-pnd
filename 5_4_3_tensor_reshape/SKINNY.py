@@ -253,12 +253,15 @@ def convert_to_binary(arr):
 #    return(X,Y,Z);
 
 #baseline training data generator
-def make_train_data(n, nr, diff=(0,0,0,0x0001), t=1):
+def make_train_data(n, nr, diff=(0,0,0,0x0001), t=1, Y=None):
   keys = np.frombuffer(urandom(8*n*t),dtype=np.uint16).reshape(-1,4*t);
   ks = expand_keys(keys,nr,t)
   ks = np.transpose(ks,[1,0,2])
 
-  Y = np.frombuffer(urandom(n), dtype=np.uint8); Y = Y & 1;
+  # Labels: draw new ones unless the caller supplies them (needed so that
+  # every pair in a multi-pair sample shares the same label).
+  if Y is None:
+    Y = np.frombuffer(urandom(n), dtype=np.uint8); Y = Y & 1;
   plaint0 = np.frombuffer(urandom(8*n),dtype=np.uint16).reshape(-1,4)
   plaint1 = plaint0^diff ;
   num_rand_samples = np.sum(Y==0);
@@ -270,9 +273,10 @@ def make_train_data(n, nr, diff=(0,0,0,0x0001), t=1):
   return(X,Y);
 
 #real differences data generator
-def real_differences_data(n, nr, diff=(0,0,0,0x0001), t=1,mode=2):
-  #generate labels
-  Y = np.frombuffer(urandom(n), dtype=np.uint8); Y = Y & 1;
+def real_differences_data(n, nr, diff=(0,0,0,0x0001), t=1,mode=2, Y=None):
+  #generate labels, unless the caller supplies them (see make_train_data)
+  if Y is None:
+    Y = np.frombuffer(urandom(n), dtype=np.uint8); Y = Y & 1;
   #generate keys
   keys = np.frombuffer(urandom(8*n*t),dtype=np.uint16).reshape(-1,4*t);
   #generate plaintexts
